@@ -634,6 +634,10 @@ constexpr size_t ceil_div(const size_t m, const size_t n) {
 
 bool gpu_has_xmx(sycl::device &dev);
 
+// True when the device is Xe2 (Battlemage/Lunar Lake) or later and has the
+// INT4 DPAS tile. Use this to gate the xmx INT4 matvec kernels.
+bool gpu_is_xe2(sycl::device &dev);
+
 template <int N, class T> std::string debug_get_array_str(const std::string & prefix, const T array[N]) {
     if (LIKELY(!g_ggml_sycl_debug)) {
         return "";

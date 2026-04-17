@@ -55,6 +55,12 @@ bool gpu_has_xmx(sycl::device &dev) {
     return dev.has(sycl::aspect::ext_intel_matrix);
 }
 
+bool gpu_is_xe2(sycl::device &dev) {
+    sycl_hw_info info = get_device_hw_info(&dev);
+    return info.has_int4_dpas;
+}
+
+
 int64_t downsample_sycl_global_range(int64_t accumulate_block_num, int64_t block_size) {
   const int64_t max_range = std::numeric_limits<int>::max();
   int64_t sycl_down_blk_size = block_size;

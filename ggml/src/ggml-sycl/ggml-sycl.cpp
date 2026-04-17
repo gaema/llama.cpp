@@ -104,6 +104,11 @@ static ggml_sycl_device_info ggml_sycl_init() {
             100 * prop.get_major_version() + 10 * prop.get_minor_version();
         info.devices[i].nsm = prop.get_max_compute_units() / 16; //16: Number of Xe Cores
         info.devices[i].opt_feature.reorder = device.ext_oneapi_architecture_is(syclex::arch_category::intel_gpu);
+        info.devices[i].hw_info = get_device_hw_info(&device);
+        if (info.devices[i].hw_info.has_int4_dpas) {
+            // Xe2 prefers SIMD16 subgroups (one DPAS N dim = 16 lanes).
+            info.devices[i].warp_size = WARP_16_SIZE;
+        }
         info.devices[i].smpbo = prop.get_local_mem_size();
         info.devices[i].warp_size = WARP_SIZE;
 
