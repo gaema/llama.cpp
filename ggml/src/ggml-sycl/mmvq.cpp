@@ -4,6 +4,8 @@
 #include "common.hpp"
 #include "quants.hpp"
 #include "vecdotq.hpp"
+#include "mmvq_xmx.hpp"
+#include "mmvq_xmx_q4_k.hpp"
 
 template <typename reorder_vec_dot_q_sycl>
 static void mul_mat_vec_q_reorder(const void * __restrict__ vx, const void * __restrict__ vy, float * __restrict__ dst,
@@ -1120,9 +1122,16 @@ void ggml_sycl_op_mul_mat_vec_q(ggml_backend_sycl_context & ctx, const ggml_tens
         const char * src1_ddq_i_bs     = src1_ddq_i + src1_ddq_i_offset;
         float *      dst_dd_i_bs       = dst_dd_i + i * dst->ne[0];
         switch (src0->type) {
-            case GGML_TYPE_Q4_0:
-                if ((ggml_tensor_extra_gpu *) dst->src[0]->extra &&
-                    ((ggml_tensor_extra_gpu *) dst->src[0]->extra)->optimized_feature.reorder) {
+            case GGML_TYPE_Q4_0: {
+                const auto & devinfo = ggml_sycl_info().devices[ctx.device];
+                const bool   reorder_src = ((ggml_tensor_extra_gpu *) dst->src[0]->extra) &&
+                                           ((ggml_tensor_extra_gpu *) dst->src[0]->extra)->optimized_feature.reorder;
+                const bool   xmx_ok = devinfo.hw_info.has_int4_dpas &&
+                                      (ne00 % 32 == 0) && !reorder_src;
+                if (xmx_ok && getenv("GGML_SYCL_DISABLE_XMX") == nullptr) {
+                    GGML_SYCL_DEBUG("Calling mul_mat_vec_q4_0_xmx_q8_1_sycl (Xe2 DPAS)\n");
+                    mul_mat_vec_q4_0_xmx_q8_1_sycl(src0_dd_i, src1_ddq_i_bs, dst_dd_i_bs, ne00, row_diff, stream);
+                } else if (reorder_src) {
                     GGML_SYCL_DEBUG("Calling reorder_mul_mat_vec_q4_0_q8_1_sycl\n");
                     reorder_mul_mat_vec_q4_0_q8_1_sycl(src0_dd_i, src1_ddq_i_bs, dst_dd_i_bs, ne00, row_diff, stream);
                 } else {
@@ -1130,6 +1139,7 @@ void ggml_sycl_op_mul_mat_vec_q(ggml_backend_sycl_context & ctx, const ggml_tens
                     mul_mat_vec_q4_0_q8_1_sycl(src0_dd_i, src1_ddq_i_bs, dst_dd_i_bs, ne00, row_diff, stream);
                 }
                 break;
+            }
             case GGML_TYPE_Q4_1:
                 mul_mat_vec_q4_1_q8_1_sycl(src0_dd_i, src1_ddq_i_bs, dst_dd_i_bs, ne00, row_diff, stream);
                 break;
@@ -1155,9 +1165,16 @@ void ggml_sycl_op_mul_mat_vec_q(ggml_backend_sycl_context & ctx, const ggml_tens
             case GGML_TYPE_Q3_K:
                 mul_mat_vec_q3_K_q8_1_sycl(src0_dd_i, src1_ddq_i_bs, dst_dd_i_bs, ne00, row_diff, stream);
                 break;
-            case GGML_TYPE_Q4_K:
-                if ((ggml_tensor_extra_gpu *) dst->src[0]->extra &&
-                    ((ggml_tensor_extra_gpu *) dst->src[0]->extra)->optimized_feature.reorder) {
+            case GGML_TYPE_Q4_K: {
+                const auto & devinfo     = ggml_sycl_info().devices[ctx.device];
+                const bool   reorder_src = ((ggml_tensor_extra_gpu *) dst->src[0]->extra) &&
+                                           ((ggml_tensor_extra_gpu *) dst->src[0]->extra)->optimized_feature.reorder;
+                const bool   xmx_ok = devinfo.hw_info.has_int4_dpas &&
+                                      (ne00 % 256 == 0) && !reorder_src;
+                if (xmx_ok && getenv("GGML_SYCL_DISABLE_XMX") == nullptr) {
+                    GGML_SYCL_DEBUG("Calling mul_mat_vec_q4_K_xmx_q8_1_sycl (Xe2 DPAS, K=32)\n");
+                    mul_mat_vec_q4_K_xmx_q8_1_sycl(src0_dd_i, src1_ddq_i_bs, dst_dd_i_bs, ne00, row_diff, stream);
+                } else if (reorder_src) {
                     GGML_SYCL_DEBUG("Calling reorder_mul_mat_vec_q4_k_q8_1_sycl\n");
                     reorder_mul_mat_vec_q4_k_q8_1_sycl(src0_dd_i, src1_ddq_i_bs, dst_dd_i_bs, ne00, row_diff, stream);
                 } else {
@@ -1165,6 +1182,7 @@ void ggml_sycl_op_mul_mat_vec_q(ggml_backend_sycl_context & ctx, const ggml_tens
                     mul_mat_vec_q4_K_q8_1_sycl(src0_dd_i, src1_ddq_i_bs, dst_dd_i_bs, ne00, row_diff, stream);
                 }
                 break;
+            }
             case GGML_TYPE_Q5_K:
                 if ((ggml_tensor_extra_gpu *) dst->src[0]->extra &&
                     ((ggml_tensor_extra_gpu *) dst->src[0]->extra)->optimized_feature.reorder) {
