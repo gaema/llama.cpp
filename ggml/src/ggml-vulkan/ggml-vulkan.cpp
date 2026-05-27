@@ -2966,7 +2966,13 @@ static vk_fa_tuning_params get_fa_tuning_params_scalar(const vk_device& device, 
 
     const uint32_t D = hsk | hsv;
 
-    const bool reduce_block_rows = D & 8 || n_kv < 1024 || device->vendor_id == VK_VENDOR_ID_INTEL;
+    // Qualcomm Adreno (turnip/IR3): when the FA scalar shader uses row_split=1
+    // (e.g. hsk ≤ 64 models), the workgroup has cross-subgroup barrier() calls.
+    // branchstack > 64 forces half-wave mode (64 threads/wave), making waves_per_wg > 4
+    // while branchstack_max_waves = 256/branchstack < 4 → Mesa IR3 barrier feasibility
+    // exit(1). Capping Br≤8 (like Intel) reduces shader branchstack, keeping it ≤ 64.
+    const bool reduce_block_rows = D & 8 || n_kv < 1024 || device->vendor_id == VK_VENDOR_ID_INTEL ||
+                                   device->vendor_id == VK_VENDOR_ID_QUALCOMM;
 
     if (n_rows == 1) {
         result.block_rows = 1;
@@ -9638,10 +9644,16 @@ static vk_pipeline ggml_vk_op_get_pipeline(ggml_backend_vk_context * ctx, const 
         }
 
         if (src0->type == GGML_TYPE_F32 && (src1 == nullptr || src1->type == GGML_TYPE_F32) && dst->type == GGML_TYPE_F32) {
-            return src0->ne[0] > 1024 ? ctx->device->pipeline_soft_max_f32_wg512 : ctx->device->pipeline_soft_max_f32;
+            // Qualcomm Adreno (turnip/IR3): soft_max_f32_wg512 uses WG=512 (4 subgroups) with
+            // barrier() calls. branchstack ≥ 65 forces half-wave mode (64 threads/wave),
+            // making waves_per_wg=8 while branchstack_max_waves=256/branchstack < 8 →
+            // Mesa IR3 barrier feasibility exit(1). Use the single-subgroup variant instead.
+            const bool use_wg512 = src0->ne[0] > 1024 && ctx->device->vendor_id != VK_VENDOR_ID_QUALCOMM;
+            return use_wg512 ? ctx->device->pipeline_soft_max_f32_wg512 : ctx->device->pipeline_soft_max_f32;
         }
         if (src0->type == GGML_TYPE_F32 && src1->type == GGML_TYPE_F16 && dst->type == GGML_TYPE_F32) {
-            return src0->ne[0] > 1024 ? ctx->device->pipeline_soft_max_f32_f16_wg512 : ctx->device->pipeline_soft_max_f32_f16;
+            const bool use_wg512 = src0->ne[0] > 1024 && ctx->device->vendor_id != VK_VENDOR_ID_QUALCOMM;
+            return use_wg512 ? ctx->device->pipeline_soft_max_f32_f16_wg512 : ctx->device->pipeline_soft_max_f32_f16;
         }
         return nullptr;
     case GGML_OP_SOFT_MAX_BACK:
